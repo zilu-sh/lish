@@ -40,6 +40,20 @@ static lish_free_fn g_free;
 static void *g_lib;
 
 /* lish 的 cdylib 在哪：环境变量优先，否则找 exe 旁边的 lish.so */
+
+/* 当前进程的可执行文件路径 —— Windows 没有 readlink ⇒ 用 GetModuleFileNameA */
+static void exe_path(char *out, size_t cap) {
+#if defined(_WIN32)
+    DWORD n = GetModuleFileNameA(NULL, out, (DWORD)cap);
+    if (n == 0) out[0] = 0;
+    out[cap - 1] = 0;
+#else
+    ssize_t n = readlink("/proc/self/exe", out, cap - 1);
+    if (n <= 0) { out[0] = 0; return; }
+    out[n] = 0;
+#endif
+}
+
 static void *find_lish(void) {
     const char *env = getenv("XPKG_LISH");
     char path[4096];
@@ -54,9 +68,8 @@ static void *find_lish(void) {
     /* exe 旁边的 lish.so / lish.dylib */
     {
         char exe[4096];
-        ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-        if (n > 0) {
-            exe[n] = 0;
+        exe_path(exe, sizeof(exe));
+        if (exe[0]) {
             char *slash = strrchr(exe, '/');
             if (slash) {
                 *slash = 0;

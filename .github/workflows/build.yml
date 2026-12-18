@@ -124,11 +124,19 @@ jobs:
           # lua 的头文件（只要头，lib 由用户的 lua 提供）
           curl -sSL -o deps/lua.tar.gz https://www.lua.org/ftp/lua-5.4.7.tar.gz
           mkdir -p deps/lua && tar xzf deps/lua.tar.gz -C deps/lua --strip-components=1
+          # **Windows 上不编 lua 桥** —— PE 没有 dynamic_lookup：
+          # lua 的未定义符号会被 lld-link 判成致命错误。
+          # 要编就得链 lua 的 import lib（我们只下了头文件，没有 .lib）。
+          if [ "${{ matrix.target }}" = "x86_64-pc-windows-gnu" ]; then
+            LUA_INC=""
+          else
+            LUA_INC="deps/lua/src"
+          fi
           # **在容器里编** —— 容器以 root 跑，宿主那边就写不进同一个目录了
           docker run --rm -v "$PWD:/src" -w /src \
             "$IMAGE" sh -c "
               XPKG_OUT=/src/out/${{ matrix.target }} \
-              sh scripts/build-hosts.sh '${{ matrix.zig }}' '${{ matrix.target }}' deps/lua/src
+              sh scripts/build-hosts.sh '${{ matrix.zig }}' '${{ matrix.target }}' '${{ LUA_INC }}'
           "
           find out -type f | sort
 

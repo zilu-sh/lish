@@ -24,7 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <dlfcn.h>
+#include "dl_port.h"
 #include <unistd.h>
 
 #include "lua.h"
@@ -46,8 +46,8 @@ static void *find_lish(void) {
     void *h = NULL;
 
     if (env && *env) {
-        h = dlopen(env, RTLD_NOW | RTLD_LOCAL);
-        if (!h) fprintf(stderr, "lish_lua: dlopen(%s): %s\n", env, dlerror());
+        h = XP_DLOPEN(env);
+        if (!h) fprintf(stderr, "lish_lua: dlopen(%s): %s\n", env, XP_DLERROR());
         return h;
     }
 
@@ -61,10 +61,10 @@ static void *find_lish(void) {
             if (slash) {
                 *slash = 0;
                 snprintf(path, sizeof(path), "%s/lish.so", exe);
-                h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+                h = XP_DLOPEN(path);
                 if (!h) {
                     snprintf(path, sizeof(path), "%s/lish.dylib", exe);
-                    h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+                    h = XP_DLOPEN(path);
                 }
                 if (!h) {
                     /* 上一级目录（布局：out/zsh/lish.so 与 out/lish.so） */
@@ -75,10 +75,10 @@ static void *find_lish(void) {
                         if (up2) {
                             *up2 = 0;
                             snprintf(path, sizeof(path), "%s/lish.so", exe);
-                            h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+                            h = XP_DLOPEN(path);
                             if (!h) {
                                 snprintf(path, sizeof(path), "%s/lish.dylib", exe);
-                                h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+                                h = XP_DLOPEN(path);
                             }
                         }
                     }
@@ -93,8 +93,8 @@ static int load_lish(void) {
     if (g_run) return 0;
     g_lib = find_lish();
     if (!g_lib) return -1;
-    g_run = (lish_run_fn)dlsym(g_lib, "lish_run");
-    g_free = (lish_free_fn)dlsym(g_lib, "lish_free");
+    g_run = (lish_run_fn)XP_DLSYM(g_lib, "lish_run");
+    g_free = (lish_free_fn)XP_DLSYM(g_lib, "lish_free");
     if (!g_run || !g_free) {
         fprintf(stderr, "lish_lua: lish 里没有 lish_run / lish_free\n");
         return -1;

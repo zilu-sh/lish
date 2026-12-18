@@ -104,26 +104,35 @@ lish 的差异：**bash 兼容底盘**（不另起一门语法生态）+ **进�
 
 **v0.1.0** —— <https://github.com/zilu-sh/lish/releases/tag/v0.1.0>
 
-里面有 **两件**：
+**每个平台一个 tar.xz**（macOS / Linux 各两个架构 + Windows x64），
+包里是 **两件**：
 
 | | |
 |---|---|
-| **壳** | lish 本体：macOS（arm64/x64）、Linux（arm64/x64）、Windows（x64） |
-| **能力侧** | 同一份 **core + shim** —— bash / zsh / sqlite 直接加载同一份 `.so`，python 用 `.pyd`，duckdb 那份带元数据尾 |
-
-⇒ **一套能力，多宿主**：用了 lish 的人，和还在 bash / zsh / sqlite 里的人，
-用的是同一份能力产物。
+| **壳** | `lish` —— lish 本体 |
+| **共享库** | `lish.so` —— **让宿主加载 lish**：载荷是「在宿主里跑一段 lish，把输出拿回来」<br>`zsh/lish.so`、`lua5.4/lish.so` —— zsh 与 lua 的桥（见下） |
 
 ```bash
 # bash
-export XPKG_CORE_SORT=./sortcore-macos-arm64.so
-enable -f ./xpkgsort-macos-arm64.so xpkgsort && xpkgsort
-# zsh
-module_path=(.); zmodload xpkgsort; xpkgsort
+export XPKG_LISH=$(pwd)/lish.so     # 桥要找 lish 本体
+enable -f ./lish.so lish
+echo 'echo hi' | lish
+
 # sqlite
-.load ./xpkgsort-macos-arm64.so
-select xsort('pear\napple\nbanana');
+.load ./lish.so
+select lish('echo hi');
+
+# zsh
+module_path=(./zsh); zmodload lish
+# lua
+package.cpath = './lua5.4/?.so'
+print(require("lish").run('echo hi'))
 ```
+
+**为什么 zsh 与 lua 要单独的 .so**：zsh 的 `featuresarray` 只在静态符号表里
+（`nm -D` 是空的）、lua 的 C API 在静态链进去的可执行文件里 ⇒ 两者都
+**没法在运行时解析**；而未定义符号在 Linux 上是致命的（会把别的宿主一起打死）
+⇒ 这两段必须单独成 .so（Windows 上 PE 更严 ⇒ 连 lua 桥也不编）。
 
 ## 实现
 

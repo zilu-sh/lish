@@ -48,7 +48,7 @@ case "${TARGET:-$(uname -s)}" in *windows*|MINGW*|MSYS*) NOZSH="-DNO_ZSH" ;; esa
 # **macOS 的 dylib 允许未定义符号**（zsh 那两个弱符号要它们）——
 # 原生构建里传的就是这个；交叉编译时也得传，否则链接器直接报错。
 UNDEF=""
-case "${TARGET:-$(uname -s)}" in *darwin*|*macos*) UNDEF="-undefined dynamic_lookup" ;; esac
+case "${TARGET:-$(uname -s)}" in *darwin*|*Darwin*|*macos*|*MacOS*) UNDEF="-undefined dynamic_lookup" ;; esac
 
 # duckdb 段要 duckdb 的头文件；没有就只编主 shim
 DUCK_OBJ=""
@@ -83,7 +83,7 @@ if [ -n "$DUCK_OBJ" ]; then
 fi
 
 # macOS 上 sqlite 会自己补 .dylib 后缀 → 备一份同名副本
-case "${TARGET:-$(uname -s)}" in *darwin*|*macos*) ln -sf "$NAME.$EXT" "$OUT/$NAME.dylib" ;; esac
+case "${TARGET:-$(uname -s)}" in *darwin*|*Darwin*|*macos*|*MacOS*) ln -sf "$NAME.$EXT" "$OUT/$NAME.dylib" ;; esac
 # Windows 上 python 只认 .pyd —— **用 mingw/UCRT 那份**（它和 python 3.8+ 同一套 CRT）
 case "${TARGET:-$(uname -s)}" in *windows*|MINGW*|MSYS*) cp "$OUT/$NAME.$EXT" "$OUT/$NAME.pyd" ;; esac
 

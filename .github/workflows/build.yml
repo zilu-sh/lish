@@ -1,0 +1,83 @@
+# lish 的构建 —— **Linux runner + ruzi 容器**，不用 mac runner。
+#
+# 为什么不用 mac runner：
+#   GitHub 的 macOS runner 要排队（实测：等了 15 分钟没排上），
+#   而 macOS 的产物**本来就能在 Linux 上编**（zig 带目标平台的系统头文件与 libSystem.tbd）。
+#
+# 工具链是**镜像**，不是构建：源码挂进去，产物落在项目的 target/ 里。
+#   ghcr.io/sumimi-dev/ruzi —— Rust 1.100.1 · zig 0.17.1 · cargo-zigbuild 0.25.0
+#   （多架构：amd64 与 arm64）
+#
+# **验证只能在目标系统上做** —— 交叉编出来的 macOS 二进制，Linux 上跑不了。
+#   这条 workflow 只管「编出来」；能不能跑，由目标系统上的探针说话。
+
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/sumimi-dev/ruzi
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # —— Apple：Linux 上交叉编 ——
+          - target: aarch64-apple-darwin
+            runner: ubuntu-latest
+          - target: x86_64-apple-darwin
+            runner: ubuntu-latest
+          # —— Linux：原生（arm64 的 runner 是原生跑，不是交叉）——
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+          # —— Windows：mingw 目标（zig 带目标平台的 import lib）——
+          - target: x86_64-pc-windows-gnu
+            runner: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 拉工具链镜像
+        run: docker pull "$IMAGE"
+
+      - name: 编
+        run: |
+          set -euo pipefail
+          # cargo 的缓存放命名卷里 —— crates 只取一次
+          docker run --rm \
+            -v "$PWD:/src" -w /src \
+            -v lish-cargo:/cargo -e CARGO_HOME=/cargo \
+            "$IMAGE" \
+            sh -c "if [ -f scripts/macos-cross-build.sh ]; then
+                     sh scripts/macos-cross-build.sh '${{ matrix.target }}';
+                   else
+                     cargo zigbuild --release --target '${{ matrix.target }}';
+                   fi"
+
+      - name: 产物是什么
+        run: |
+          set -euo pipefail
+          f="target/${{ matrix.target }}/release/lish"
+          [ -f "$f" ] || f="$f.exe"
+          ls -la "$f"
+          file "$f" 2>/dev/null || true
+
+      - name: 传上去
+        uses: actions/upload-artifact@v4
+        with:
+          name: lish-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/lish*
+          if-no-files-found: error

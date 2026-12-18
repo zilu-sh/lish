@@ -121,6 +121,30 @@ cargo build --release
 XPKG_CORE_SORT=/path/sortcore.so ./target/release/lish -c 'x_rt sort'
 ```
 
+## 构建：Linux runner + ruzi 容器（不用 mac runner）
+
+GitHub 的 macOS runner 要排队（实测等了 15 分钟没排上），而 **macOS 的产物在 Linux 上就能编**
+—— zig 带目标平台的系统头文件与 `libSystem.tbd`。
+
+```yaml
+docker run --rm -v "$PWD:/src" -w /src -v lish-cargo:/cargo -e CARGO_HOME=/cargo \
+  ghcr.io/sumimi-dev/ruzi cargo zigbuild --release --target aarch64-apple-darwin
+```
+
+**lish 不需要 wrapper，也不需要 framework 桩** —— 它是纯 Rust，没有 C++ 依赖，
+也不用任何 framework（编出来的 macOS 二进制只导入 libSystem / libiconv）。
+所以项目这边只有一份薄脚本：[scripts/macos-cross-build.sh](scripts/macos-cross-build.sh)。
+
+实测（macOS arm64 本机验交叉产物）：
+
+| | 原生编 | 交叉编（Linux + ruzi） |
+|---|---|---|
+| 能不能跑 | ✓ | ✓ |
+| 导入符号数 | 170 | **264**（LLD 把死代码的引用也记进去了） |
+| 启动中位数 | 4.1 ms | 3.7 ms（噪声内 —— lish 太小，dyld 那点绑定开销测不出来） |
+
+**验证只能在目标系统上做** —— 交叉编出来的 macOS 二进制，Linux 上跑不了。
+
 ## 开放问题
 
 - [ ] license（对齐 zilu？）

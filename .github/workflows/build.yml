@@ -36,22 +36,45 @@ jobs:
         include:
           # —— Apple：Linux 上交叉编 ——
           - target: aarch64-apple-darwin
+            zig: aarch64-macos
+            duck: osx_arm64
             runner: ubuntu-latest
           - target: x86_64-apple-darwin
+            zig: x86_64-macos
+            duck: osx_amd64
             runner: ubuntu-latest
           # —— Linux：原生（arm64 的 runner 是原生跑，不是交叉）——
           - target: aarch64-unknown-linux-gnu
+            zig: aarch64-linux-gnu
+            duck: linux_arm64
             runner: ubuntu-24.04-arm
           - target: x86_64-unknown-linux-gnu
+            zig: x86_64-linux-gnu
+            duck: linux_amd64
             runner: ubuntu-latest
           # —— Windows：mingw 目标（zig 带目标平台的 import lib）——
           - target: x86_64-pc-windows-gnu
+            zig: x86_64-windows-gnu
+            duck: windows_amd64
             runner: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: 拉工具链镜像
         run: docker pull "$IMAGE"
+
+      - name: 拉宿主依赖的头文件
+        run: |
+          set -euo pipefail
+          mkdir -p deps
+          # sqlite amalgamation —— **必须用它自带的 sqlite3ext.h**
+          # （系统那份会自己 define SQLITE_OMIT_LOAD_EXTENSION，api_routines 宏全失效）
+          curl -sSL -o deps/sqlite.zip https://sqlite.org/2025/sqlite-amalgamation-3490200.zip
+          python3 -m zipfile -e deps/sqlite.zip deps
+          # duckdb 的 C ABI 头文件（duckdb 段要）
+          curl -sSL -o deps/duckdb_extension.h https://raw.githubusercontent.com/duckdb/duckdb/v1.4.1/src/include/duckdb_extension.h
+          curl -sSL -o deps/duckdb.h https://raw.githubusercontent.com/duckdb/duckdb/v1.4.1/src/include/duckdb.h
+          ls deps
 
       - name: 编
         run: |
@@ -69,6 +92,24 @@ jobs:
             -v lish-cargo:/cargo -e CARGO_HOME=/cargo \
             "$IMAGE" sh -c "$CMD"
 
+      - name: 编能力侧（core + shim）
+        run: |
+          set -euo pipefail
+          # **同一份 core + 一份 shim 通吃多宿主** ——
+          # bash / zsh / sqlite 直接加载这份 .so；python 用 .pyd 那份；
+          # duckdb 要末尾的元数据尾；node 用 .node 那份。
+          docker run --rm \
+            -v "$PWD:/src" -w /src \
+            "$IMAGE" sh -c "
+              SQLITE_INC=deps/sqlite-amalgamation-3490200 \
+              DUCKDB_INC=deps \
+              DUCK_PLATFORM='${{ matrix.duck }}' \
+              XPKG_OUT=/src/out/${{ matrix.target }} \
+              sh scripts/build-abilities.sh '${{ matrix.zig }}'
+          "
+          ls -la "out/${{ matrix.target }}/"
+
+
       - name: 产物是什么
         run: |
           set -euo pipefail
@@ -81,5 +122,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lish-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/lish*
+          path: |
+            target/${{ matrix.target }}/release/lish*
+            out/${{ matrix.target }}/*
           if-no-files-found: error

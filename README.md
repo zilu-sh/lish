@@ -134,6 +134,25 @@ print(require("lish").run('echo hi'))
 **没法在运行时解析**；而未定义符号在 Linux 上是致命的（会把别的宿主一起打死）
 ⇒ 这两段必须单独成 .so（Windows 上 PE 更严 ⇒ 连 lua 桥也不编）。
 
+## 全功能：brush 的四块 + 我们自己的调度
+
+| | |
+|---|---|
+| **brush-builtins** | 标准的那套（cd / export / test / …） |
+| **brush-coreutils-builtins** | **内建 coreutils** —— `ls` / `cp` / `cat` …（同一个二进制里的另一个入口） |
+| **brush-experimental-builtins** | `save` —— 把 shell 状态转成 JSON（查「作用域里到底有什么」就靠它） |
+| **brush-interactive** | 交互层：readline / 补全 / 历史（终端用 reedline，管道用 minimal） |
+| **我们自己的 `x_rt`** | 能力的调度入口 |
+
+```bash
+lish -c 'ls /tmp'          # 内建的 ls
+lish -c 'save'             # 状态转 JSON
+lish -c 'x_rt sort'        # 我们的调度
+```
+
+**依赖全部走 git、钉同一个 commit** —— crates.io 上的 brush-core 0.6.0 与仓里的 main
+是**两个不同的 crate 实例** ⇒ 类型对不上（"multiple different versions of crate `brush_core`"）。
+
 ## 实现
 
 ```

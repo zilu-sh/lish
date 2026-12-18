@@ -42,26 +42,45 @@ async fn main() -> ExitCode {
     let shell_ref = ShellRef::new(tokio::sync::Mutex::new(shell));
 
     // —— 交互（readline / 补全 / 历史）——
+    // **终端才用 reedline**；不是终端（管道 / CI）就用 minimal 后端 ——
+    // brush 自己的 app 也是这么分的。
     if argv.is_empty() {
+        use std::io::IsTerminal;
         let ui = UIOptions::default();
-        let mut input = match ReedlineInputBackend::new(&ui, &shell_ref) {
-            Ok(i) => i,
-            Err(e) => {
-                eprintln!("lish: {e}");
-                return ExitCode::from(1);
-            }
-        };
         let options = brush_interactive::InteractiveOptions::default();
-        let mut interactive = match InteractiveShell::new(&shell_ref, &mut input, &options) {
-            Ok(i) => i,
-            Err(e) => {
+
+        if std::io::stdin().is_terminal() {
+            let mut input = match ReedlineInputBackend::new(&ui, &shell_ref) {
+                Ok(i) => i,
+                Err(e) => {
+                    eprintln!("lish: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            let mut interactive = match InteractiveShell::new(&shell_ref, &mut input, &options) {
+                Ok(i) => i,
+                Err(e) => {
+                    eprintln!("lish: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            if let Err(e) = interactive.run_interactively().await {
                 eprintln!("lish: {e}");
                 return ExitCode::from(1);
             }
-        };
-        if let Err(e) = interactive.run_interactively().await {
-            eprintln!("lish: {e}");
-            return ExitCode::from(1);
+        } else {
+            let mut input = brush_interactive::MinimalInputBackend;
+            let mut interactive = match InteractiveShell::new(&shell_ref, &mut input, &options) {
+                Ok(i) => i,
+                Err(e) => {
+                    eprintln!("lish: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            if let Err(e) = interactive.run_interactively().await {
+                eprintln!("lish: {e}");
+                return ExitCode::from(1);
+            }
         }
         return ExitCode::SUCCESS;
     }

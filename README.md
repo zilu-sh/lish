@@ -78,7 +78,7 @@ brush 是唯一「可公开影响」的：
 
 | Phase | 内容 | 判据 |
 |---|---|---|
-| P0 | brush-core 起 lish 壳，注册 `x_rt`，载入 sortcore | mneme#2 的判据全过 |
+| **P0** | **brush-core 起 lish 壳，注册 `x_rt`，载入 sortcore** | **✅ 已达成**（mneme#2 判据全过：macOS / ubuntu / windows CI 全绿） |
 | P1 | zilu（Luau 档）内嵌；awk 选型 spike | lua 里调到 awk / sort 能力，零 fork |
 | P2 | lisp 读入器 → AST：定 IR 与求值器，shell↔lisp 互操作 | 宏可用；变量 / 管道 / 重定向语义映射定案 |
 | P3 | x-cmd 实战 | 核心引导脚本全量跑通 + 真实工作流性能对照 |
@@ -99,6 +99,27 @@ lish 的差异：**bash 兼容底盘**（不另起一门语法生态）+ **进�
   `wiki/02-架构设计/xpkg-跨宿主原生能力架构.md`、`logs/2026-12-18-xpkg-宿主矩阵.tsv`）
 - [reubeno/brush](https://github.com/reubeno/brush) —— 上游壳引擎，公开影响对象
 - x-cmd —— 最终受益生态
+
+## 实现
+
+```
+src/
+├── main.rs        起 brush shell、注册 builtin、跑脚本
+├── builtin.rs     x_rt —— 唯一的调度 builtin
+├── loader.rs      载 core .so，按能力侧 vtable 驱动
+└── hostvtable.rs  宿主侧 vtable 的 brush 实现
+docs/
+└── x-cmd-compat.md   x-cmd 兼容性实测（lish vs bash）
+```
+
+**brush-core 自己零 builtin** —— 标准的那套（`export` / `.` / `test` / `eval`）
+在 **`brush-builtins`** 里（0.3.0 正好配 `brush-core ^0.6.0`）。
+少了它，连 source 都做不到。
+
+```bash
+cargo build --release
+XPKG_CORE_SORT=/path/sortcore.so ./target/release/lish -c 'x_rt sort'
+```
 
 ## 开放问题
 

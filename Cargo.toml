@@ -1,0 +1,12 @@
+[package]
+name = "lish"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+brush-core = "0.6"
+# brush-core 自己**一个 builtin 都没有** —— export / unset / . / eval 这些
+# 在 brush-builtins 里（0.3.0 正好依赖 brush-core ^0.6.0，是配对的）。
+brush-builtins = "0.3"
+libloading = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

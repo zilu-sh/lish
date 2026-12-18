@@ -144,6 +144,11 @@ docker run --rm -v "$PWD:/src" -w /src -v lish-cargo:/cargo -e CARGO_HOME=/cargo
 | 启动中位数 | 4.1 ms | 3.7 ms（噪声内 —— lish 太小，dyld 那点绑定开销测不出来） |
 
 **验证只能在目标系统上做** —— 交叉编出来的 macOS 二进制，Linux 上跑不了。
+CI 只管「编出来」；能不能跑，由目标系统上的探针说话。
+
+CI 现状（`.github/workflows/build.yml`）：**五个目标全绿，全在 Linux runner 上**
+—— aarch64/x86_64 的 apple-darwin、aarch64/x86_64 的 linux-gnu、x86_64 的 windows-gnu。
+**不用 mac runner**（它要排队）。
 
 ## 开放问题
 

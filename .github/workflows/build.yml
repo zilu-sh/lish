@@ -56,16 +56,18 @@ jobs:
       - name: 编
         run: |
           set -euo pipefail
+          # **Apple 目标走项目自己的脚本**（wrapper 与桩的搜索路径在项目那边）；
+          # 其余目标直接 cargo zigbuild —— 那个脚本只接 Apple 目标
+          if [[ "${{ matrix.target }}" == *-apple-darwin ]]; then
+            CMD="sh scripts/macos-cross-build.sh '${{ matrix.target }}'"
+          else
+            CMD="cargo zigbuild --release --target '${{ matrix.target }}'"
+          fi
           # cargo 的缓存放命名卷里 —— crates 只取一次
           docker run --rm \
             -v "$PWD:/src" -w /src \
             -v lish-cargo:/cargo -e CARGO_HOME=/cargo \
-            "$IMAGE" \
-            sh -c "if [ -f scripts/macos-cross-build.sh ]; then
-                     sh scripts/macos-cross-build.sh '${{ matrix.target }}';
-                   else
-                     cargo zigbuild --release --target '${{ matrix.target }}';
-                   fi"
+            "$IMAGE" sh -c "$CMD"
 
       - name: 产物是什么
         run: |

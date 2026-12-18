@@ -70,6 +70,16 @@ def main(argv):
     objc = [s for s in syms if s in OBJC_SYMBOLS]
     rest = [s for s in syms if s not in OBJC_SYMBOLS]
 
+    # **迭代补来的符号**（scripts/fix-stubs.sh 记在这）——
+    # 那些是「Apple 编的那份里没有、但 zig 编的那份要」的
+    extra_file = outdir / "extra-symbols.txt"
+    if extra_file.exists():
+        extra = [l.strip() for l in extra_file.read_text().splitlines() if l.strip()]
+        extra = [s for s in extra if s not in rest]
+        rest = sorted(set(rest) | set(extra))
+        objc = sorted(set(objc) | {s for s in extra if s in OBJC_SYMBOLS})
+        print(f"  外加 {len(extra)} 个迭代补来的符号")
+
     for fw in FRAMEWORKS:
         d = outdir / f"{fw}.framework"
         d.mkdir(parents=True, exist_ok=True)

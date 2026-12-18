@@ -82,6 +82,7 @@ jobs:
           # **Apple 目标走项目自己的脚本**（wrapper 与桩的搜索路径在项目那边）；
           # 其余目标直接 cargo zigbuild —— 那个脚本只接 Apple 目标
           if [[ "${{ matrix.target }}" == *-apple-darwin ]]; then
+            # **Apple 目标要 framework 桩** —— 见 scripts/macos-cross-build.sh
             CMD="sh scripts/macos-cross-build.sh '${{ matrix.target }}'"
           else
             CMD="cargo zigbuild --release --target '${{ matrix.target }}'"

@@ -100,6 +100,31 @@ lish 的差异：**bash 兼容底盘**（不另起一门语法生态）+ **进�
 - [reubeno/brush](https://github.com/reubeno/brush) —— 上游壳引擎，公开影响对象
 - x-cmd —— 最终受益生态
 
+## 发布
+
+**v0.1.0** —— <https://github.com/zilu-sh/lish/releases/tag/v0.1.0>
+
+里面有 **两件**：
+
+| | |
+|---|---|
+| **壳** | lish 本体：macOS（arm64/x64）、Linux（arm64/x64）、Windows（x64） |
+| **能力侧** | 同一份 **core + shim** —— bash / zsh / sqlite 直接加载同一份 `.so`，python 用 `.pyd`，duckdb 那份带元数据尾 |
+
+⇒ **一套能力，多宿主**：用了 lish 的人，和还在 bash / zsh / sqlite 里的人，
+用的是同一份能力产物。
+
+```bash
+# bash
+export XPKG_CORE_SORT=./sortcore-macos-arm64.so
+enable -f ./xpkgsort-macos-arm64.so xpkgsort && xpkgsort
+# zsh
+module_path=(.); zmodload xpkgsort; xpkgsort
+# sqlite
+.load ./xpkgsort-macos-arm64.so
+select xsort('pear\napple\nbanana');
+```
+
 ## 实现
 
 ```

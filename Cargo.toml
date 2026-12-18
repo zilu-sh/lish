@@ -5,15 +5,29 @@ edition = "2021"
 
 # **两种形态**：
 #   rlib    —— 可执行文件用它
-#   cdylib  —— **lish.so**：让 sqlite / lua / bash / zsh 这些宿主加载
+#   cdylib  —— **lish.so**：让 sqlite / lua / bash 这些宿主加载
 [lib]
 name = "lish"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-brush-core = "0.6"
-# brush-core 自己**一个 builtin 都没有** —— export / unset / . / eval 这些
-# 在 brush-builtins 里（0.3.0 正好依赖 brush-core ^0.6.0，是配对的）。
-brush-builtins = "0.3"
+# **全部走 git、钉同一个 commit** —— crates.io 上的 brush-core 0.6.0 与仓里的
+# main 是**两个不同的 crate 实例** ⇒ 类型对不上（编译器会说
+# "multiple different versions of crate `brush_core`"）。
+
+brush-core = { git = "https://github.com/reubeno/brush", rev = "1d4a77fb934c019783d57359f296c8809b76439f" }
+# brush-core 自己零 builtin —— 标准的那套在 brush-builtins
+brush-builtins = { git = "https://github.com/reubeno/brush", rev = "1d4a77fb934c019783d57359f296c8809b76439f" }
+# **全功能版的另外三块** —— 它们只在 brush 仓里（crates.io 上的版本配不上 core 0.6）
+#   brush-coreutils-builtins —— 内建 coreutils（ls / cp / mv …）
+#   brush-experimental-builtins —— 实验性 builtin（save：把 shell 状态转成 JSON）
+#   brush-interactive —— 交互层（readline / 补全 / 历史）
+#   brush-shell —— 应用层（bundled dispatch、coreutils 的 shim 注册）
+# **钉到 commit**（仓里没有 v0.6.0 的 tag）—— 可复现。
+brush-coreutils-builtins = { git = "https://github.com/reubeno/brush", rev = "1d4a77fb934c019783d57359f296c8809b76439f" }
+brush-experimental-builtins = { git = "https://github.com/reubeno/brush", rev = "1d4a77fb934c019783d57359f296c8809b76439f" }
+brush-interactive = { git = "https://github.com/reubeno/brush", rev = "1d4a77fb934c019783d57359f296c8809b76439f" }
+# **experimental** 这组 feature 带来：实验 builtin（save）+ 内建 coreutils（全部）
+brush-shell = { git = "https://github.com/reubeno/brush", rev = "1d4a77fb934c019783d57359f296c8809b76439f", features = ["experimental"] }
 libloading = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }

@@ -18,20 +18,75 @@
 //! `lua_tolstring` / `lua_pushlstring`）—— 这几个在 5.1 到 5.5 与 Luau 上签名一致，
 //! **一份 .so 通吃五档**，不必像 zulu 那样按 lua.h 编五遍。
 
+pub mod builtin;
+pub mod hostvtable;
+pub mod loader;
+
+use brush_core::extensions::DefaultShellExtensions;
+use brush_core::Shell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 // ---------------------------------------------------------------------
 // 载荷：跑一段 lish，把 stdout 收回来
 // ---------------------------------------------------------------------
 
-/// 起一个 lish shell（brush-core + 标准 builtin），跑 `text`，返回输出。
-pub fn run_script(text: &str) -> Result<String, String> {
-    use brush_core::extensions::DefaultShellExtensions;
-    use brush_core::{ProfileLoadBehavior, RcLoadBehavior, Shell};
+/// 起 shell 之前先把环境里**不是合法 UTF-8 的变量值**清掉。
+///
+/// brush 继承环境变量时用的是 `std::env::vars()` —— 它要求每个值都是合法 UTF-8，
+/// 遇到一个不是的就 panic（Rust std 的行为：`into_string().unwrap()`）。
+/// 实测能被打死的：某些 shell 会把 `_`（上一条命令的路径）写成带坏字节的值。
+///
+/// 与其让 shell 起不来，不如丢掉一个没人用的环境变量。
+pub fn sanitize_env() {
+    use std::ffi::OsString;
+    let bad: Vec<OsString> = std::env::vars_os()
+        .filter_map(|(k, v)| v.into_string().err().map(|_| k))
+        .collect();
+    for k in bad {
+        eprintln!("lish: 环境变量 {:?} 的值不是合法 UTF-8，已丢掉", k);
+        std::env::remove_var(k);
+    }
+}
 
-    let builtins = brush_builtins::default_builtins::<DefaultShellExtensions>(
+/// 起一个**全功能**的 lish shell。
+///
+/// 全功能 = brush 的四块拼起来：
+/// - **brush-builtins** —— 标准的那套（cd / export / test / …）
+/// - **brush-coreutils-builtins** —— 内建 coreutils（ls / cp / mv …，经 bundled 的 shim 注册）
+/// - **brush-experimental-builtins** —— 实验性 builtin（`save`：把 shell 状态转成 JSON）
+/// - **交互层**（brush-interactive）—— readline / 补全 / 历史
+/// 加上**我们自己的 `x_rt`** —— 能力的调度入口。
+pub async fn build_shell() -> Result<Shell<DefaultShellExtensions>, String> {
+    use brush_core::{ProfileLoadBehavior, RcLoadBehavior};
+
+    // **coreutils 的 dispatch 表要先装上**（bundled 机制：命令先走 dispatch，
+    // 找不到才走 PATH 里的外部程序）
+    brush_shell::bundled::install_default_providers();
+
+    let mut builtins = brush_builtins::default_builtins::<DefaultShellExtensions>(
         brush_builtins::BuiltinSet::BashMode,
     );
+    // 实验性的（save 等）
+    for (name, reg) in brush_experimental_builtins::experimental_builtins::<DefaultShellExtensions>() {
+        builtins.insert(name, reg);
+    }
+
+    let mut shell = Shell::builder()
+        .profile(ProfileLoadBehavior::Skip)
+        .rc(RcLoadBehavior::Skip)
+        .builtins(builtins)
+        .builtin("x_rt", brush_core::builtins::Registration::of::<crate::builtin::XRt>())
+        .build()
+        .await
+        .map_err(|e| format!("起 shell 失败：{e}"))?;
+
+    // **coreutils 作为 shell 的 shim 注册进去** —— 这样脚本里的 `ls` 是内建的
+    brush_shell::bundled::register_shims(&mut shell);
+    Ok(shell)
+}
+
+/// 跑一段 lish，返回输出。
+pub fn run_script(text: &str) -> Result<String, String> {
 
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -39,13 +94,7 @@ pub fn run_script(text: &str) -> Result<String, String> {
         .map_err(|e| format!("起 tokio 失败：{e}"))?;
 
     rt.block_on(async {
-        let mut shell = Shell::builder()
-            .profile(ProfileLoadBehavior::Skip)
-            .rc(RcLoadBehavior::Skip)
-            .builtins(builtins)
-            .build()
-            .await
-            .map_err(|e| format!("起 shell 失败：{e}"))?;
+        let mut shell = build_shell().await?;
 
         // **输出收进临时文件** —— 管道会死锁（先跑完再读，64 KB 就满），
         // 文件没有这个问题。

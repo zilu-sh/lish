@@ -1,76 +1,80 @@
-//! lish —— brush-core 的壳，加上我们自己的原生能力调度。
+//! lish —— **brush 的全功能版**，加上我们自己的原生能力调度。
 //!
-//! 为什么自己写这个壳，而不是等 brush 上游出插件机制：
-//! 上游还在 0.x，接口会动。我们只注册**一个** builtin（`x_rt`），
-//! 能力一律通过自己的 vtable 契约接进来 —— 上游怎么改都伤不到能力侧。
+//! 全功能 = brush 的四块：
+//! - brush-builtins（标准的那套）
+//! - brush-coreutils-builtins（内建 coreutils：ls / cp / mv …）
+//! - brush-experimental-builtins（`save`：把 shell 状态转成 JSON）
+//! - brush-interactive（readline / 补全 / 历史）
+//! 加上**我们自己的 `x_rt`** —— 能力的调度入口。
 //!
 //! 用法：
-//!   lish script.sh [args...]       跑脚本
-//!   lish -c 'x_rt sort'            跑一条命令
-//!   XPKG_CORE_SORT=/path/sortcore.so 指定 core（默认取 exe 旁边的 sortcore.so）
+//!   lish                交互
+//!   lish script.sh      跑脚本
+//!   lish -c 'cmd'       跑一条命令
 
-mod builtin;
-mod hostvtable;
-mod loader;
-
-use brush_core::builtins::Registration;
-use brush_core::{ProfileLoadBehavior, RcLoadBehavior, Shell};
-use std::ffi::OsString;
+use brush_interactive::{InteractiveShell, ReedlineInputBackend, ShellRef, UIOptions};
 use std::process::ExitCode;
-
-/// 起 shell 之前先把环境里**不是合法 UTF-8 的变量值**清掉。
-///
-/// brush 继承环境变量时用的是 `std::env::vars()` —— 它要求每个值都是合法 UTF-8，
-/// 遇到一个不是的就 panic（Rust std 的行为：`into_string().unwrap()`）。
-/// 实测能被打死的：某些 shell 会把 `_`（上一条命令的路径）写成带坏字节的值。
-///
-/// 与其让 shell 起不来，不如丢掉一个没人用的环境变量。
-fn sanitize_env() {
-    let bad: Vec<OsString> = std::env::vars_os()
-        .filter_map(|(k, v)| v.into_string().err().map(|_| k))
-        .collect();
-    for k in bad {
-        eprintln!("lish: 环境变量 {:?} 的值不是合法 UTF-8，已丢掉", k);
-        std::env::remove_var(k);
-    }
-}
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    if argv.is_empty() {
-        eprintln!("用法：lish <脚本> [参数...] | lish -c '命令'");
-        return ExitCode::from(2);
+
+    lish::sanitize_env();
+
+    // **先把内建 coreutils 的注册表装上**（幂等）——
+    // 必须在 dispatch 之前：dispatch 要查这张表
+    brush_shell::bundled::install_default_providers();
+
+    // **内建 coreutils 的 dispatch** —— 它们是「同一个二进制里的另一个入口」：
+    // 脚本里的 `ls` 会走到 `--invoke-bundled` 那条路，由应用层接住并就地执行。
+    // （brush 自己的 app 就是这么做的，见 brush-shell 的 entry::run。）
+    if let Some(code) = brush_shell::bundled::maybe_dispatch() {
+        return ExitCode::from(code as u8);
     }
 
-    sanitize_env();
-
-    // brush-core 自己没有 builtin —— 标准的那一套（export / unset / . / eval…）
-    // 在 brush-builtins 里。我们把它装上，再加自己那一个调度 builtin。
-    let builtins = brush_builtins::default_builtins::<brush_core::extensions::DefaultShellExtensions>(
-        brush_builtins::BuiltinSet::BashMode,
-    );
-
-    let mut shell = match Shell::builder()
-        .profile(ProfileLoadBehavior::Skip)
-        .rc(RcLoadBehavior::Skip)
-        .builtins(builtins)
-        .builtin("x_rt", Registration::of::<builtin::XRt>())
-        .build()
-        .await
-    {
+    let shell = match lish::build_shell().await {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("lish: 起 shell 失败: {e}");
+            eprintln!("lish: {e}");
             return ExitCode::from(1);
         }
     };
+    let shell_ref = ShellRef::new(tokio::sync::Mutex::new(shell));
 
-    let result = if argv[0] == "-c" {
-        let cmd = argv.get(1).cloned().unwrap_or_default();
-        shell.run_dash_c_command(cmd).await
-    } else {
-        shell.run_script(&argv[0], argv[1..].iter().cloned()).await
+    // —— 交互（readline / 补全 / 历史）——
+    if argv.is_empty() {
+        let ui = UIOptions::default();
+        let mut input = match ReedlineInputBackend::new(&ui, &shell_ref) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("lish: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let options = brush_interactive::InteractiveOptions::default();
+        let mut interactive = match InteractiveShell::new(&shell_ref, &mut input, &options) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("lish: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        if let Err(e) = interactive.run_interactively().await {
+            eprintln!("lish: {e}");
+            return ExitCode::from(1);
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    // —— 脚本 / -c ——
+    let result = {
+        let mut shell = shell_ref.lock().await;
+        if argv[0] == "-c" {
+            let cmd = argv.get(1).cloned().unwrap_or_default();
+            shell.run_dash_c_command(cmd).await
+        } else {
+            shell.run_script(&argv[0], argv[1..].iter().cloned()).await
+        }
     };
 
     match result {

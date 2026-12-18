@@ -118,11 +118,20 @@ jobs:
           ls -la "$f"
           file "$f" 2>/dev/null || true
 
+      - name: 编宿主桥（zsh / lua）
+        run: |
+          set -euo pipefail
+          # lua 的头文件（只要头，lib 由用户的 lua 提供）
+          curl -sSL -o deps/lua.tar.gz https://www.lua.org/ftp/lua-5.4.7.tar.gz
+          mkdir -p deps/lua && tar xzf deps/lua.tar.gz -C deps/lua --strip-components=1
+          sh scripts/build-hosts.sh '${{ matrix.zig }}' '${{ matrix.target }}' deps/lua/src
+          find out -type f | sort
+
       - name: 传上去
         uses: actions/upload-artifact@v4
         with:
           name: lish-${{ matrix.target }}
           path: |
             target/${{ matrix.target }}/release/lish*
-            out/${{ matrix.target }}/*
+            out/${{ matrix.target }}/**
           if-no-files-found: error

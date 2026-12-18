@@ -3,6 +3,13 @@ name = "lish"
 version = "0.1.0"
 edition = "2021"
 
+# **两种形态**：
+#   rlib    —— 可执行文件用它
+#   cdylib  —— **lish.so**：让 sqlite / lua / bash / zsh 这些宿主加载
+[lib]
+name = "lish"
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 brush-core = "0.6"
 # brush-core 自己**一个 builtin 都没有** —— export / unset / . / eval 这些

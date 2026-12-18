@@ -124,7 +124,12 @@ jobs:
           # lua 的头文件（只要头，lib 由用户的 lua 提供）
           curl -sSL -o deps/lua.tar.gz https://www.lua.org/ftp/lua-5.4.7.tar.gz
           mkdir -p deps/lua && tar xzf deps/lua.tar.gz -C deps/lua --strip-components=1
-          sh scripts/build-hosts.sh '${{ matrix.zig }}' '${{ matrix.target }}' deps/lua/src
+          # **在容器里编** —— 容器以 root 跑，宿主那边就写不进同一个目录了
+          docker run --rm -v "$PWD:/src" -w /src \
+            "$IMAGE" sh -c "
+              XPKG_OUT=/src/out/${{ matrix.target }} \
+              sh scripts/build-hosts.sh '${{ matrix.zig }}' '${{ matrix.target }}' deps/lua/src
+          "
           find out -type f | sort
 
       - name: 传上去

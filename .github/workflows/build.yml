@@ -136,7 +136,7 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src \
             "$IMAGE" sh -c "
               XPKG_OUT=/src/out/${{ matrix.target }} \
-              sh scripts/build-hosts.sh '${{ matrix.zig }}' '${{ matrix.target }}' '${{ LUA_INC }}'
+              sh scripts/build-hosts.sh '${{ matrix.zig }}' '${{ matrix.target }}' '$LUA_INC'
           "
           find out -type f | sort
 

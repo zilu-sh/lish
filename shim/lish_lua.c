@@ -142,6 +142,11 @@ static const luaL_Reg lish_fns[] = {
 };
 
 int luaopen_lish(lua_State *L) {
-    luaL_newlib(L, lish_fns);
+    // **不用 luaL_newlib** —— 它带版本检查 ⇒ 一份 .so 就不能通吃五档
+    // （实测：5.4 编的载进 5.3 会被拒："version mismatch: app. needs 504.0"）。
+    // ⇒ 手工建表：只用稳定子集，不带任何版本检查。
+    lua_newtable(L);
+    lua_pushcclosure(L, lish_run, 0);
+    lua_setfield(L, -2, "run");
     return 1;
 }

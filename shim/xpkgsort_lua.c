@@ -130,6 +130,12 @@ static const luaL_Reg xpkgsort_fns[] = {
  * 由 lua 调用；`L` 必须是有效的 lua_State。
  */
 int luaopen_xpkgsort(lua_State *L) {
-    luaL_newlib(L, xpkgsort_fns);
+    // **不用 luaL_newlib** —— 它会做**版本检查**（luaL_checkversion_），
+    // 于是「一份 .so 通吃五档」就不成立（实测：5.4 编的 .so 载进 5.3 会被拒：
+    // "version mismatch: app. needs 504.0, Lua core provides 503.0"）。
+    // ⇒ 手工建表：**只用稳定子集**，不带任何版本检查。
+    lua_newtable(L);
+    lua_pushcclosure(L, xsort_lua, 0);
+    lua_setfield(L, -2, "xsort");
     return 1;
 }
